@@ -46,7 +46,8 @@ const app = createApp({
         // is left alone instead of being regenerated.
         const skipRegeneration = ref(true);
         // Global "Explain code" options (stored in settings.yaml on the server).
-        const explanationDetail = ref(1);      // 1 Brief .. 4 Expert
+        const explanationDetail = ref(1);      // 1 Brief .. 4 Step by step
+        const explanationAudience = ref('everyone'); // see explanationOptions.js
         const explanationBullets = ref(false);
         const explanationLatex = ref(false);
         // When true (Settings), "Fix Code" also rewrites the cell's description.
@@ -385,6 +386,7 @@ const app = createApp({
                 hasOpenaiKey.value = r.has_openai_key || false;
                 claudeViaBedrock.value = r.claude_via_bedrock || false;
                 if (r.explanation_detail !== undefined) explanationDetail.value = r.explanation_detail;
+                if (r.explanation_audience) explanationAudience.value = r.explanation_audience;
                 explanationBullets.value = !!r.explanation_bullets;
                 explanationLatex.value = !!r.explanation_latex;
                 if (r.fix_error_amends_description !== undefined) {
@@ -601,6 +603,8 @@ const app = createApp({
             delete c.metadata.ai_code_explanation;
             delete c.metadata.ai_code_explanation_timestamp;
             delete c.metadata.code_hash_for_code_explanation;
+            delete c.metadata.ai_code_explanation_audience;
+            delete c.metadata.ai_code_explanation_level;
         };
 
         const sendCodeToServer = async (content, cellIndex) => {
@@ -694,7 +698,8 @@ const app = createApp({
             await withRunning(() => validateCode(cellIndex));
         };
 
-        const explainCode = async (cellIndex) => {
+        // `opts` may override the Settings defaults: { audience, level }.
+        const explainCode = async (cellIndex, opts = {}) => {
             if (!activeAiProvider.value) {
                 throw new Error('No AI provider is active. Please set an API key in Settings.');
             };
@@ -702,14 +707,19 @@ const app = createApp({
             const cell = notebook.value.cells[cellIndex];
             runningActivity.value = { type: 'explaining', cellIndex, cellName: cell.metadata.name || null };
             try {
-                const r = await apiCall('/explain_code', 'POST', { cell_index: cellIndex });
+                const body = { cell_index: cellIndex };
+                if (opts.audience) body.audience = opts.audience;
+                if (opts.level) body.level = opts.level;
+                const r = await apiCall('/explain_code', 'POST', body);
                 if (r.status === 'cancelled') {
                     console.log('Explanation cancelled for cell:', cellIndex);
                 } else if (r.status === 'error') {
                     throw new Error(r.message || 'Explanation failed');
                 } else if (notebook.value && notebook.value.cells[cellIndex]) {
-                    // Stored for the (later) display step; not rendered yet.
-                    notebook.value.cells[cellIndex].metadata.ai_code_explanation = r.explanation;
+                    const meta = notebook.value.cells[cellIndex].metadata;
+                    meta.ai_code_explanation = r.explanation;
+                    meta.ai_code_explanation_audience = r.audience;
+                    meta.ai_code_explanation_level = r.level;
                     console.log('Code explanation received for cell:', cellIndex);
                 }
             } catch (err) {
@@ -717,8 +727,8 @@ const app = createApp({
             }
         };
 
-        const ui_explainCode = async (cellIndex) => {
-            await withRunning(() => explainCode(cellIndex));
+        const ui_explainCode = async (cellIndex, opts) => {
+            await withRunning(() => explainCode(cellIndex, opts));
         };
 
         const dismissValidation = async (cellIndex) => {
@@ -1906,8 +1916,10 @@ const app = createApp({
                         detail: keys.explanation_detail,
                         bullets: keys.explanation_bullets,
                         latex: keys.explanation_latex,
+                        audience: keys.explanation_audience,
                     });
                     if (r.explanation_detail !== undefined) explanationDetail.value = r.explanation_detail;
+                    if (r.explanation_audience) explanationAudience.value = r.explanation_audience;
                     if (r.explanation_bullets !== undefined) explanationBullets.value = r.explanation_bullets;
                     if (r.explanation_latex !== undefined) explanationLatex.value = r.explanation_latex;
                 } catch (err) {
@@ -2100,7 +2112,7 @@ const app = createApp({
             if (pingTimer) clearInterval(pingTimer);
         });
 
-        return { notebook, notebook_name, loading, error, isLocked, lockNotebook, shareOutputWithAi, skipRegeneration, explanationDetail, explanationBullets, explanationLatex, fixErrorAmendsDescription, aiTokens, verificationStatus, toggleShareOutput,
+        return { notebook, notebook_name, loading, error, isLocked, lockNotebook, shareOutputWithAi, skipRegeneration, explanationDetail, explanationAudience, explanationBullets, explanationLatex, fixErrorAmendsDescription, aiTokens, verificationStatus, toggleShareOutput,
             askQuestions, clarifyState, dismissClarify, ui_submitClarification,
             sendExplanationToServer, authToken,
             sendCodeToServer, clearCellCode, ui_saveExplanationAndRun, ui_saveCodeAndRun,

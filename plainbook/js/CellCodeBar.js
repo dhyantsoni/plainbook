@@ -1,13 +1,13 @@
 import { ref, computed, watch } from './vue.esm-browser.js';
 
-// Reusable "code bar": the show/hide-code (and show/hide-code-explanation) tabs
-// plus the code action buttons (Clear / Generate-Fix / Validate / Explain).
+// Reusable "code bar": the view tabs (Show code, Explain / Show explanation)
+// plus the code action buttons (Clear / Generate-Fix / Validate).
 // Used by the main code & test cells (NotebookCell) and the unit-test views.
 // Owns the transient AI busy-state so the interruptible "Stop" variants work.
 export default {
     props: ['openPanel', 'hasExplanation', 'hasCode', 'canGenerate', 'codeValid',
             'running', 'hasError', 'isLocked', 'isTestCell', 'showExplain', 'editing',
-            'hideCode'],
+            'hideCode', 'explaining'],
     emits: ['update:openPanel', 'gencode', 'clearcode', 'validate', 'explain', 'interrupt', 'dismiss-error'],
     setup(props, { emit }) {
         const togglePanel = (name) => {
@@ -27,16 +27,15 @@ export default {
             validating.value = true;
             emit('validate');
         };
-        const explaining = ref(false);
+        // First explanation, at the Settings defaults; the panel shows progress.
         const onExplain = () => {
-            explaining.value = true;
             emit('explain');
+            emit('update:openPanel', 'explanation');
         };
         watch(() => props.running, (val) => {
             if (!val) {
                 generating.value = false;
                 validating.value = false;
-                explaining.value = false;
             }
         });
 
@@ -48,7 +47,7 @@ export default {
         };
 
         return { togglePanel, generating, onGenCode, validating, onValidate,
-            explaining, onExplain, generateLabel, onButtonPress };
+            onExplain, generateLabel, onButtonPress };
     },
     template: /* html */ `
         <div class="code-tabs">
@@ -58,13 +57,19 @@ export default {
                 <span class="icon is-small"><i class="bx" :class="openPanel === 'code' ? 'bx-caret-down' : 'bx-caret-right'"></i></span>
                 <span>{{ openPanel === 'code' ? 'Hide code' : 'Show code' }}</span>
             </button>
-            <template v-if="hasExplanation">
-                <div class="panel-divider"></div>
-                <button class="button is-ghost panel-tab code-tab"
+            <template v-if="hasExplanation || explaining || (showExplain && hasCode)">
+                <div v-if="!hideCode" class="panel-divider"></div>
+                <button v-if="hasExplanation || explaining" class="button is-ghost panel-tab code-tab"
                         :class="{ 'is-active': openPanel === 'explanation' }"
                         @click.stop="togglePanel('explanation')">
                     <span class="icon is-small"><i class="bx" :class="openPanel === 'explanation' ? 'bx-caret-down' : 'bx-caret-right'"></i></span>
                     <span>{{ openPanel === 'explanation' ? 'Hide explanation' : 'Show explanation' }}</span>
+                </button>
+                <button v-else class="button is-ghost panel-tab code-tab explain-tab"
+                        title="Explain what this cell does, in plain words"
+                        :disabled="running || isLocked" @click.stop="onExplain">
+                    <span class="icon is-small"><i class="bx bx-message-bubble-detail"></i></span>
+                    <span>Explain</span>
                 </button>
             </template>
 
@@ -96,7 +101,7 @@ export default {
                     <span class="icon"><i class="bx bx-stop-circle"></i></span>
                     <span>Stop validation</span>
                 </button>
-                <!-- Same enabling condition as Explain below: both read the code
+                <!-- Same enabling condition as the Explain tab: both read the code
                      that is there without changing it, so if one can run on this
                      cell the other can. Validate used to additionally require
                      codeValid, which disabled it exactly when the code was stale
@@ -106,19 +111,6 @@ export default {
                         title="Validate code against description" @click.stop="onValidate">
                     <span class="icon"><i class="bx bx-check"></i></span><span>Validate</span>
                 </button>
-                <template v-if="showExplain">
-                    <button v-if="explaining" class="button is-small"
-                            title="Stop explaining" @click.stop="$emit('interrupt')">
-                        <span class="icon"><i class="bx bx-stop-circle"></i></span>
-                        <span>Stop explaining</span>
-                    </button>
-                    <button v-else class="button is-small"
-                            title="Explain the code in natural language"
-                            :disabled="running || isLocked || !hasCode" @click.stop="onExplain">
-                        <span class="icon"><i class="bx bx-message-bubble-detail"></i></span>
-                        <span>Explain</span>
-                    </button>
-                </template>
             </div>
 
             <span style="flex: 1;"></span>

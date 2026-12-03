@@ -227,6 +227,8 @@ function applyEntry(cells, entry, state) {
             if (cells[idx] && result && typeof result.explanation === 'string') {
                 cells[idx].metadata = cells[idx].metadata || {};
                 cells[idx].metadata.ai_code_explanation = result.explanation;
+                if (result.audience) cells[idx].metadata.ai_code_explanation_audience = result.audience;
+                if (result.level) cells[idx].metadata.ai_code_explanation_level = result.level;
             }
             break;
         }

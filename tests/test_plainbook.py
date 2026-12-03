@@ -1396,6 +1396,32 @@ class TestExplainCode:
         assert calls["kwargs"]["level"] == 3
         assert calls["kwargs"]["use_bullets"] is True
         assert calls["kwargs"]["use_latex"] is False
+        # With no audience given, the plain-language default is used and
+        # recorded alongside the level.
+        assert calls["kwargs"]["audience"] == "everyone"
+        assert cell.metadata["ai_code_explanation_audience"] == "everyone"
+        assert cell.metadata["ai_code_explanation_level"] == 3
+
+    def test_explain_forwards_and_records_audience(self, notebook):
+        calls = self._stub()
+        idx = _add_code_cell(notebook, "a = 1")
+        notebook.explain_code_cell("key", idx, level=2, audience="programmer",
+                                   ai_provider="explstub")
+        assert calls["kwargs"]["audience"] == "programmer"
+        meta = notebook.nb.cells[idx].metadata
+        assert meta["ai_code_explanation_audience"] == "programmer"
+        assert meta["ai_code_explanation_level"] == 2
+
+    def test_explain_normalizes_bad_options(self, notebook):
+        calls = self._stub()
+        idx = _add_code_cell(notebook, "a = 1")
+        notebook.explain_code_cell("key", idx, level="12", audience="martians",
+                                   ai_provider="explstub")
+        assert calls["kwargs"]["audience"] == "everyone"
+        assert calls["kwargs"]["level"] == 4
+        meta = notebook.nb.cells[idx].metadata
+        assert meta["ai_code_explanation_audience"] == "everyone"
+        assert meta["ai_code_explanation_level"] == 4
 
     def test_explain_pins_code_hash(self, notebook):
         self._stub()
@@ -1420,7 +1446,8 @@ class TestExplainCode:
         notebook.set_cell_source(idx, "a = 2")
         meta = notebook.nb.cells[idx].metadata
         for k in ("ai_code_explanation", "ai_code_explanation_timestamp",
-                  "code_hash_for_code_explanation"):
+                  "code_hash_for_code_explanation",
+                  "ai_code_explanation_audience", "ai_code_explanation_level"):
             assert k not in meta
 
     def test_clear_code_drops_explanation(self, notebook):

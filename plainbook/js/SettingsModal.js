@@ -1,5 +1,7 @@
-import { ref, reactive, watch } from './vue.esm-browser.js';
+import { ref, reactive, watch, computed } from './vue.esm-browser.js';
 import LocalModelPanel from './LocalModelPanel.js';
+import { EXPLANATION_AUDIENCES, EXPLANATION_LEVELS,
+         DEFAULT_EXPLANATION_AUDIENCE } from './explanationOptions.js';
 
 // The providers whose API keys are managed here.  `id` is the prefix of the
 // `<id>_api_key` setting and of the `has<Id>Key` prop.
@@ -12,7 +14,7 @@ const KEY_PROVIDERS = [
 export default {
     components: { LocalModelPanel },
     props: ['isActive', 'isCodespace', 'hasGeminiKey', 'hasClaudeKey', 'hasOpenaiKey', 'claudeViaBedrock',
-            'askQuestions', 'explanationDetail', 'explanationBullets', 'explanationLatex',
+            'askQuestions', 'explanationDetail', 'explanationAudience', 'explanationBullets', 'explanationLatex',
             'fixErrorAmendsDescription', 'skipRegeneration', 'authToken'],
     // providers-changed: the local model panel changed the available AI
     // providers (payload {ai_providers, active_ai_provider}); it acts at once,
@@ -26,6 +28,9 @@ export default {
         const localAskQuestions = ref(false);
         const localSkipRegeneration = ref(true);
         const localExplanationDetail = ref(1);
+        const localExplanationAudience = ref(DEFAULT_EXPLANATION_AUDIENCE);
+        const audienceHint = computed(() =>
+            (EXPLANATION_AUDIENCES.find(a => a.value === localExplanationAudience.value) || {}).hint || '');
         const localExplanationBullets = ref(false);
         const localExplanationLatex = ref(false);
         const localFixErrorAmendsDescription = ref(true);
@@ -50,6 +55,7 @@ export default {
                 // Default to on when the setting is not yet defined.
                 localSkipRegeneration.value = props.skipRegeneration !== false;
                 localExplanationDetail.value = props.explanationDetail || 1;
+                localExplanationAudience.value = props.explanationAudience || DEFAULT_EXPLANATION_AUDIENCE;
                 localExplanationBullets.value = !!props.explanationBullets;
                 localExplanationLatex.value = !!props.explanationLatex;
                 // Default to on when the setting is not yet defined.
@@ -66,6 +72,7 @@ export default {
                 skip_regeneration: localSkipRegeneration.value,
                 fix_error_amends_description: localFixErrorAmendsDescription.value,
                 explanation_detail: localExplanationDetail.value,
+                explanation_audience: localExplanationAudience.value,
                 explanation_bullets: localExplanationBullets.value,
                 explanation_latex: localExplanationLatex.value,
             };
@@ -78,7 +85,9 @@ export default {
         };
 
         return { keyProviders: KEY_PROVIDERS, localKeys, editing, removed, hasKey,
-            localAskQuestions, localExplanationDetail, localExplanationBullets, localExplanationLatex,
+            localAskQuestions, localExplanationDetail, localExplanationAudience, audienceHint,
+            explanationAudiences: EXPLANATION_AUDIENCES, explanationLevels: EXPLANATION_LEVELS,
+            localExplanationBullets, localExplanationLatex,
             localFixErrorAmendsDescription, localSkipRegeneration, startEditing, removeKey, handleSave };
     },
     template: /* html */ `
@@ -163,14 +172,22 @@ export default {
                 <div class="field">
                     <label class="label">Code explanations</label>
                     <div class="field">
-                        <label class="label is-small">Level of detail</label>
+                        <label class="label is-small" for="settings-explain-audience">Explain for</label>
                         <div class="control">
                             <div class="select is-small">
-                                <select v-model.number="localExplanationDetail">
-                                    <option :value="1">Brief</option>
-                                    <option :value="2">Normal</option>
-                                    <option :value="3">Detailed</option>
-                                    <option :value="4">Expert</option>
+                                <select id="settings-explain-audience" v-model="localExplanationAudience">
+                                    <option v-for="a in explanationAudiences" :key="a.value" :value="a.value">{{ a.label }}</option>
+                                </select>
+                            </div>
+                        </div>
+                        <p class="help">{{ audienceHint }}</p>
+                    </div>
+                    <div class="field">
+                        <label class="label is-small" for="settings-explain-detail">Length</label>
+                        <div class="control">
+                            <div class="select is-small">
+                                <select id="settings-explain-detail" v-model.number="localExplanationDetail">
+                                    <option v-for="l in explanationLevels" :key="l.value" :value="l.value">{{ l.label }}</option>
                                 </select>
                             </div>
                         </div>
@@ -185,7 +202,8 @@ export default {
                         Use LaTeX for equations
                     </label>
                     <p class="help">
-                        Controls how the "Explain code" button writes the explanation.
+                        The defaults for a cell's Explain tab. Each explanation can also be
+                        redone for another reader or length from the explanation itself.
                     </p>
                 </div>
             </section>

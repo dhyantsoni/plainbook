@@ -9,7 +9,8 @@ from . import __version__
 from .ai_common import (reset_session_tokens, DEFAULT_EXPLANATION_DETAIL_LEVEL,
                         DEFAULT_EXPLANATION_USE_BULLETS, DEFAULT_EXPLANATION_USE_LATEX,
                         DEFAULT_FIX_ERROR_AMENDS_DESCRIPTION, DEFAULT_ASK_QUESTIONS,
-                        DEFAULT_SKIP_REGENERATION)
+                        DEFAULT_SKIP_REGENERATION, DEFAULT_EXPLANATION_AUDIENCE,
+                        normalize_explanation_audience, normalize_explanation_level)
 from .plainbook import CellExecutionError
 import os
 from pathlib import Path
@@ -652,6 +653,8 @@ def get_notebook():
         explanation_detail=settings.get('explanation_detail', DEFAULT_EXPLANATION_DETAIL_LEVEL),
         explanation_bullets=settings.get('explanation_bullets', DEFAULT_EXPLANATION_USE_BULLETS),
         explanation_latex=settings.get('explanation_latex', DEFAULT_EXPLANATION_USE_LATEX),
+        explanation_audience=normalize_explanation_audience(
+            settings.get('explanation_audience', DEFAULT_EXPLANATION_AUDIENCE)),
         fix_error_amends_description=settings.get(
             'fix_error_amends_description', DEFAULT_FIX_ERROR_AMENDS_DESCRIPTION),
         ask_questions=settings.get('ask_questions', DEFAULT_ASK_QUESTIONS),
@@ -751,22 +754,22 @@ def set_active_ai():
 @action_log.logged('set_explain_options')
 @require_token
 def set_explain_options():
-    """Persist the global "Explain code" options (complexity level, bullets, LaTeX)."""
+    """Persist the global "Explain code" options (audience, level of detail,
+    bullets, LaTeX). An omitted audience keeps the stored one."""
     data = request.json
-    try:
-        detail = int(data.get('detail', DEFAULT_EXPLANATION_DETAIL_LEVEL))
-    except (TypeError, ValueError):
-        detail = DEFAULT_EXPLANATION_DETAIL_LEVEL
-    detail = max(1, min(4, detail))
+    detail = normalize_explanation_level(data.get('detail', DEFAULT_EXPLANATION_DETAIL_LEVEL))
     bullets = bool(data.get('bullets', DEFAULT_EXPLANATION_USE_BULLETS))
     latex = bool(data.get('latex', DEFAULT_EXPLANATION_USE_LATEX))
+    audience = normalize_explanation_audience(
+        data.get('audience', settings.get('explanation_audience', DEFAULT_EXPLANATION_AUDIENCE)))
     try:
         _save_settings(explanation_detail=detail, explanation_bullets=bullets,
-                       explanation_latex=latex)
+                       explanation_latex=latex, explanation_audience=audience)
     except Exception as e:
         return dict(status='error', message=str(e))
     return dict(status='success', explanation_detail=detail,
-                explanation_bullets=bullets, explanation_latex=latex)
+                explanation_bullets=bullets, explanation_latex=latex,
+                explanation_audience=audience)
 
 # ── Local models ───────────────────────────────────────────────────────────
 # The Settings panel drives these directly (not through the Save button), since
@@ -1265,9 +1268,11 @@ def validate_code_cell():
 def explain_code_cell():
     data = request.json
     cell_index = data.get('cell_index')
-    # Default to the stored settings; allow a per-request override (used by the
-    # UI in a later step).
-    level = data.get('level', settings.get('explanation_detail', DEFAULT_EXPLANATION_DETAIL_LEVEL))
+    # Default to the stored settings; a request may override them (Re-explain).
+    level = normalize_explanation_level(
+        data.get('level', settings.get('explanation_detail', DEFAULT_EXPLANATION_DETAIL_LEVEL)))
+    audience = normalize_explanation_audience(
+        data.get('audience', settings.get('explanation_audience', DEFAULT_EXPLANATION_AUDIENCE)))
     use_bullets = data.get('use_bullets', settings.get('explanation_bullets', DEFAULT_EXPLANATION_USE_BULLETS))
     use_latex = data.get('use_latex', settings.get('explanation_latex', DEFAULT_EXPLANATION_USE_LATEX))
     api_key, ai_provider, model, error = _get_ai_config()
@@ -1276,7 +1281,7 @@ def explain_code_cell():
     try:
         explanation, index = notebook.explain_code_cell(
             api_key, cell_index, level=level,
-            use_bullets=use_bullets, use_latex=use_latex,
+            use_bullets=use_bullets, use_latex=use_latex, audience=audience,
             ai_provider=ai_provider, model=model)
     except Exception as e:
         friendly = _friendly_ai_error(e)
@@ -1285,7 +1290,8 @@ def explain_code_cell():
         raise
     if explanation is None:
         return dict(status='cancelled')
-    return dict(status='success', explanation=explanation, index=index)
+    return dict(status='success', explanation=explanation, index=index,
+                audience=audience, level=level)
 
 
 @post('/validate_unit_test_code')

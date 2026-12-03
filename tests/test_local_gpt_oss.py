@@ -82,6 +82,12 @@ class TestProviderFunctions:
         assert out == "It adds one."
         assert "bullet" in backend.calls[0]["prompt"]
 
+    def test_explain_sends_audience(self, backend):
+        from plainbook.ai_common import EXPLANATION_AUDIENCES
+        backend.text = "It adds one."
+        lg.local_explain_code(None, "", "x = 1", "set x", audience="programmer")
+        assert EXPLANATION_AUDIENCES["programmer"] in backend.calls[0]["prompt"]
+
     def test_validate_parses(self, backend):
         backend.text = "VALID"
         result = lg.local_validate_code(None, "", "x = 1", "set x")

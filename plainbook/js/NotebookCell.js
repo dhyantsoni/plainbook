@@ -14,7 +14,7 @@ export default {
     components: { MarkdownCell, CodeCell, CodeExplanation, CellCodeBar, ExplanationEditor, ValidationCell, OutputRenderer, MissingModuleBar },
     props: ['cell', 'isActive', 'isLocked', 'running', 'codeValid', 'outputValid', 'executed',
         'asRead', 'markdownEditKey', 'explanationEditKey', 'testCodeValid', 'moduleInstall',
-        'clarifyState', 'foldState', 'hideCode'],
+        'clarifyState', 'foldState', 'hideCode', 'explanationAudience', 'explanationDetail'],
     emits: [
         'save-markdown', 'save-explanation', 'save-code',
         'run-cell', 'save-and-run', 'save-code-and-run', 'generate-code', 'clear-code',
@@ -56,6 +56,15 @@ export default {
             else if (!nv && openPanel.value === 'explanation') openPanel.value = 'none';
         });
 
+        // An explanation request for this cell is in flight.
+        const explaining = ref(false);
+        const onExplain = (opts) => {
+            explaining.value = true;
+            openPanel.value = 'explanation';
+            emit('explain-code', opts || {});
+        };
+        watch(() => props.running, (val) => { if (!val) explaining.value = false; });
+
         // Missing-module bar: shown when execution failed with a
         // ModuleNotFoundError. The module name is parsed from the error
         // value, e.g. "No module named 'plotly'".
@@ -84,7 +93,7 @@ export default {
         };
 
         return { hasError, canGenerate, outputVisible, missingModule, moduleBarDismissed,
-            onModuleRewrite, onModuleDismiss, openPanel, descEditing };
+            onModuleRewrite, onModuleDismiss, openPanel, descEditing, explaining, onExplain };
     },
     template: /* html */ `
         <div class="notebook-cell box p-0 mb-2 is-clipped shadow-sm"
@@ -163,10 +172,11 @@ export default {
                     :is-test-cell="false"
                     :show-explain="true"
                     :editing="descEditing"
+                    :explaining="explaining"
                     @gencode="$emit('generate-code', $event)"
                     @clearcode="$emit('clear-code')"
                     @validate="$emit('validate-code')"
-                    @explain="$emit('explain-code')"
+                    @explain="onExplain()"
                     @interrupt="$emit('interrupt')"
                     @dismiss-error="$emit('dismiss-error')" />
 
@@ -186,7 +196,15 @@ export default {
                     @activate="$emit('activate')" />
 
                 <code-explanation v-show="openPanel === 'explanation'"
-                    :text="cell.metadata.ai_code_explanation" />
+                    :text="cell.metadata.ai_code_explanation"
+                    :audience="cell.metadata.ai_code_explanation_audience"
+                    :level="cell.metadata.ai_code_explanation_level"
+                    :default-audience="explanationAudience"
+                    :default-level="explanationDetail"
+                    :explaining="explaining"
+                    :disabled="running || isLocked || !(cell.source || '').trim()"
+                    @explain="onExplain"
+                    @interrupt="$emit('interrupt')" />
 
                 <div v-if="outputVisible && cell.outputs?.length" class="p-2 border-top bg-scheme-main">
                     <missing-module-bar
@@ -250,10 +268,11 @@ export default {
                     :is-test-cell="true"
                     :show-explain="true"
                     :editing="descEditing"
+                    :explaining="explaining"
                     @gencode="$emit('generate-test-code')"
                     @clearcode="$emit('clear-code')"
                     @validate="$emit('validate-code')"
-                    @explain="$emit('explain-code')"
+                    @explain="onExplain()"
                     @interrupt="$emit('interrupt')"
                     @dismiss-error="$emit('dismiss-error')" />
 
@@ -273,7 +292,15 @@ export default {
                     @activate="$emit('activate')" />
 
                 <code-explanation v-show="openPanel === 'explanation'"
-                    :text="cell.metadata.ai_code_explanation" />
+                    :text="cell.metadata.ai_code_explanation"
+                    :audience="cell.metadata.ai_code_explanation_audience"
+                    :level="cell.metadata.ai_code_explanation_level"
+                    :default-audience="explanationAudience"
+                    :default-level="explanationDetail"
+                    :explaining="explaining"
+                    :disabled="running || isLocked || !(cell.source || '').trim()"
+                    @explain="onExplain"
+                    @interrupt="$emit('interrupt')" />
 
                 <div v-if="outputVisible && cell.outputs?.length" class="p-2 border-top bg-scheme-main">
                     <missing-module-bar

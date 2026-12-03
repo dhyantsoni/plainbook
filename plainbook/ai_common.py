@@ -145,21 +145,53 @@ VALIDATION_FEEDBACK_PREAMBLE = """The previous code for this cell does not seem 
 Here are comments on it given by an AI model:"""
 
 EXPLAIN_INSTRUCTIONS = """
-You are an assistant that explains Python code in natural language.
-Your task is to explain every part of the code provided to you.
-The explanation should be aimed at someone who is knowledgeable on the subject matter
-(e.g., data science, machine learning) but does not know the syntax of Python or how to code.
-The explanation should be clear, concise, and sufficient for a domain expert to understand
-the logic and implementation details without needing to read the code themselves.
+You are an assistant that explains what a notebook cell's Python code does, in natural language.
+Explain it for the reader described under AUDIENCE below, at the length asked for under
+EXPLANATION GUIDELINE in the request.
 Do not include markdown code fences in your response, just the natural language explanation.
 """
+
+# Who an explanation is written for (the level says how long, this says in what
+# terms). Keys are mirrored in js/explanationOptions.js.
+EXPLANATION_AUDIENCES = {
+    'everyone': """The reader has no programming background and no specialist training in
+statistics or data science: for example a manager, a student, or someone who will act on the
+results. Write in plain, everyday language. Do not mention Python, libraries, functions,
+methods, variable names or any other code; describe what happens to the data instead (say
+"count how many matches each team played", not "value_counts"). If a technical or statistical
+idea cannot be avoided, explain it in a short phrase the first time it appears.
+Open by saying what the cell does and what question it answers. If there is something the
+reader should keep in mind when looking at the result, such as what is included or left out,
+say so at the end; when a brief explanation is asked for, the whole explanation, this
+included, should be a few sentences at most. The plain-language rule holds at every level of
+detail: even a step-by-step breakdown walks through what happens to the data, not through
+the code.""",
+
+    'domain': """The reader knows the subject matter (for example data science or machine
+learning) but does not know Python or how to code. The explanation should be clear, concise,
+and sufficient for such a domain expert to understand the logic and implementation details
+without needing to read the code themselves.""",
+
+    'programmer': """The reader is a programmer who can read Python. Refer to the specific
+functions, methods and variables the code uses, and point out non-obvious choices,
+assumptions and edge cases (such as missing values, ties or empty inputs), and anything that
+could make the result wrong.""",
+}
 
 # Defaults for the "Explain code" options — the single source of truth. Referenced
 # by the /explain_code and /set_explain_options endpoints (main.py) and by the
 # explain-code functions/method (gemini.py, claude.py, plainbook.py). Change here only.
-DEFAULT_EXPLANATION_DETAIL_LEVEL = 1   # 1 Brief .. 4 Expert
+DEFAULT_EXPLANATION_DETAIL_LEVEL = 1   # 1 Brief .. 4 Step by step
 DEFAULT_EXPLANATION_USE_BULLETS = False
 DEFAULT_EXPLANATION_USE_LATEX = False
+DEFAULT_EXPLANATION_AUDIENCE = 'everyone'
+
+EXPLANATION_LEVEL_INSTRUCTIONS = {
+    1: "Provide a BRIEF, high-level summary of the code, of a few sentences at most.",
+    2: "Provide a NORMAL explanation of the code, covering the main steps.",
+    3: "Provide a DETAILED explanation, covering all significant parts of the logic.",
+    4: "Provide an EXTREMELY DETAILED, line-by-line or section-by-section breakdown of everything the code does.",
+}
 
 # Whether the AI may reply to an action cell with questions instead of code.
 DEFAULT_ASK_QUESTIONS = False
@@ -494,6 +526,57 @@ VALIDATION FEEDBACK:
 {VALIDATION_FEEDBACK_PREAMBLE}
 {validation_context}
 
+"""
+    return prompt
+
+
+def normalize_explanation_audience(audience):
+    """Returns `audience` if it is a known audience key, else the default."""
+    return audience if audience in EXPLANATION_AUDIENCES else DEFAULT_EXPLANATION_AUDIENCE
+
+
+def normalize_explanation_level(level):
+    """Returns `level` as an int clamped to 1..4; the default if not a number."""
+    try:
+        return max(1, min(4, int(level)))
+    except (TypeError, ValueError):
+        return DEFAULT_EXPLANATION_DETAIL_LEVEL
+
+
+def build_explain_prompt(previous_code, code_to_explain, instructions, variable_context=None,
+                         level=DEFAULT_EXPLANATION_DETAIL_LEVEL,
+                         use_bullets=DEFAULT_EXPLANATION_USE_BULLETS,
+                         use_latex=DEFAULT_EXPLANATION_USE_LATEX,
+                         audience=DEFAULT_EXPLANATION_AUDIENCE):
+    """The user prompt of an explain-code request, shared by all providers."""
+    level_instruction = EXPLANATION_LEVEL_INSTRUCTIONS[normalize_explanation_level(level)]
+    if use_bullets:
+        level_instruction += " Use bullet points to organize the explanation."
+    if use_latex:
+        level_instruction += " Use LaTeX for any mathematical equations (e.g., $x^2$, $$\\frac{a}{b}$$). Do this for any mathematical equations that are NEEDED."
+    else:
+        level_instruction += " Avoid using LaTeX; use plain text for math if possible."
+    audience_text = EXPLANATION_AUDIENCES[normalize_explanation_audience(audience)]
+
+    prompt = build_context_prompt(
+        preceding=previous_code,
+        variable_context=variable_context
+    )
+    prompt += f"""
+
+CODE TO EXPLAIN:
+{code_to_explain}
+
+INSTRUCTIONS for original cell description:
+{instructions}
+
+AUDIENCE:
+{audience_text}
+
+EXPLANATION GUIDELINE:
+{level_instruction}
+
+Explanation:
 """
     return prompt
 

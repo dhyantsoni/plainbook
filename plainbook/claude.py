@@ -12,6 +12,7 @@ from .ai_common import (
     DEFAULT_EXPLANATION_DETAIL_LEVEL,
     DEFAULT_EXPLANATION_USE_BULLETS,
     DEFAULT_EXPLANATION_USE_LATEX,
+    DEFAULT_EXPLANATION_AUDIENCE,
     NAME_GENERATION_INSTRUCTIONS,
     AMEND_EXPLANATION_INSTRUCTIONS,
     NOTEBOOK_VERIFY_INSTRUCTIONS,
@@ -20,6 +21,7 @@ from .ai_common import (
     FOLD_SYSTEM_INSTRUCTIONS,
     add_tokens,
     build_context_prompt,
+    build_explain_prompt,
     build_unit_test_prompt,
     build_name_prompt,
     build_amend_explanation_prompt,
@@ -459,41 +461,14 @@ Validation Result:
     return parse_validation_response(response_text)
 
 
-def claude_explain_code(api_key, previous_code, code_to_explain, instructions, variable_context=None, level=DEFAULT_EXPLANATION_DETAIL_LEVEL, use_bullets=DEFAULT_EXPLANATION_USE_BULLETS, use_latex=DEFAULT_EXPLANATION_USE_LATEX, model=None, debug=False, dump_ai_requests=False):
+def claude_explain_code(api_key, previous_code, code_to_explain, instructions, variable_context=None, level=DEFAULT_EXPLANATION_DETAIL_LEVEL, use_bullets=DEFAULT_EXPLANATION_USE_BULLETS, use_latex=DEFAULT_EXPLANATION_USE_LATEX, audience=DEFAULT_EXPLANATION_AUDIENCE, model=None, debug=False, dump_ai_requests=False):
     client = _get_client(api_key)
     model = model or CLAUDE_MODEL
 
-    level_instruction = {
-        1: "Provide a BRIEF, high-level summary of the code.",
-        2: "Provide a NORMAL explanation of the code, covering the main steps.",
-        3: "Provide a DETAILED explanation, covering all significant parts of the logic.",
-        4: "Provide an EXTREMELY DETAILED, line-by-line or section-by-section breakdown of everything the code does."
-    }.get(level, "Provide a normal explanation.")
-
-    if use_bullets:
-        level_instruction += " Use bullet points to organize the explanation."
-    if use_latex:
-        level_instruction += " Use LaTeX for any mathematical equations (e.g., $x^2$, $$\\frac{a}{b}$$). Do this for any mathematical equations that are NEEDED."
-    else:
-        level_instruction += " Avoid using LaTeX; use plain text for math if possible."
-
-    prompt = build_context_prompt(
-        preceding=previous_code,
-        variable_context=variable_context
-    )
-    prompt += f"""
-
-CODE TO EXPLAIN:
-{code_to_explain}
-
-INSTRUCTIONS for original cell description:
-{instructions}
-
-EXPLANATION GUIDELINE:
-{level_instruction}
-
-Explanation:
-"""
+    prompt = build_explain_prompt(
+        previous_code, code_to_explain, instructions,
+        variable_context=variable_context, level=level,
+        use_bullets=use_bullets, use_latex=use_latex, audience=audience)
 
     if debug:
         log_ai_request_size("claude explain_code", EXPLAIN_INSTRUCTIONS, prompt,

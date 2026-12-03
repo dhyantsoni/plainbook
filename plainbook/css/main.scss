@@ -267,6 +267,30 @@ mjx-container[display="true"] {
   }
 }
 
+// ── Explanation panel (CodeExplanation.js) ──
+.code-explanation-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+.code-explanation-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+.code-explanation-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+}
+.code-explanation-status { font-size: 0.85rem; }
+.code-explanation .explanation-body.is-superseded { opacity: 0.45; }
+
 // ── Settings modal (SettingsModal.js) ──
 .settings-key-status { color: var(--bulma-text-weak); background-color: var(--bulma-scheme-main-bis); font-style: italic; }
 .settings-key-masked { cursor: pointer; color: var(--bulma-text-weak); background-color: var(--bulma-scheme-main-bis); }

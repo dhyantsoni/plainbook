@@ -18,7 +18,9 @@ import nbformat
 import requests
 
 from .ai_common import (get_session_tokens, DEFAULT_EXPLANATION_DETAIL_LEVEL,
-                        DEFAULT_EXPLANATION_USE_BULLETS, DEFAULT_EXPLANATION_USE_LATEX)
+                        DEFAULT_EXPLANATION_USE_BULLETS, DEFAULT_EXPLANATION_USE_LATEX,
+                        DEFAULT_EXPLANATION_AUDIENCE, normalize_explanation_audience,
+                        normalize_explanation_level)
 from .utilities import PIP_INSTALL_CODE, parse_pip_install_result, resolve_package_name
 from .gemini import gemini_generate_code, gemini_validate_code, gemini_explain_code, gemini_generate_cell_name, gemini_generate_test_code, gemini_generate_unit_test_code, gemini_verify_notebook, gemini_verify_tests, gemini_fold_additions, gemini_amend_explanation
 from .claude import claude_generate_code, claude_validate_code, claude_explain_code, claude_generate_cell_name, claude_generate_test_code, claude_generate_unit_test_code, claude_verify_notebook, claude_verify_tests, claude_fold_additions, claude_amend_explanation
@@ -93,6 +95,12 @@ def check_notebook_file(path):
         # and each nbformat version raises its own assortment of types.
         raise ValueError(
             f"{os.path.basename(path)} is not a notebook file.") from e
+
+
+# Metadata of an AI code explanation, dropped together when the code changes.
+AI_CODE_EXPLANATION_KEYS = ('ai_code_explanation', 'ai_code_explanation_timestamp',
+                            'code_hash_for_code_explanation',
+                            'ai_code_explanation_audience', 'ai_code_explanation_level')
 
 
 class ExecutionError(Exception):
@@ -389,8 +397,7 @@ class Plainbook:
             return False
         if cell.metadata.get('code_hash_for_code_explanation') == cell.metadata['code_hash']:
             return False              # explanation still describes the current code
-        for k in ('ai_code_explanation', 'ai_code_explanation_timestamp',
-                  'code_hash_for_code_explanation'):
+        for k in AI_CODE_EXPLANATION_KEYS:
             cell.metadata.pop(k, None)
         return True
 
@@ -2365,9 +2372,12 @@ class Plainbook:
                 self.ai_request_pending = False
 
 
-    def explain_code_cell(self, api_key, index, level=DEFAULT_EXPLANATION_DETAIL_LEVEL, use_bullets=DEFAULT_EXPLANATION_USE_BULLETS, use_latex=DEFAULT_EXPLANATION_USE_LATEX, ai_provider="gemini", model=None):
+    def explain_code_cell(self, api_key, index, level=DEFAULT_EXPLANATION_DETAIL_LEVEL, use_bullets=DEFAULT_EXPLANATION_USE_BULLETS, use_latex=DEFAULT_EXPLANATION_USE_LATEX, audience=DEFAULT_EXPLANATION_AUDIENCE, ai_provider="gemini", model=None):
         """Generates a natural-language explanation of the code in the cell at
-        index, stored separately from the user's description."""
+        index, stored separately from the user's description, together with the
+        audience and level it was written for."""
+        level = normalize_explanation_level(level)
+        audience = normalize_explanation_audience(audience)
         with self._lock:
             if self.ai_request_pending:
                 raise RuntimeError("An AI request is already pending.")
@@ -2385,13 +2395,15 @@ class Plainbook:
                 explanation = explain_fn(api_key, previous_code, code_to_explain,
                                          instructions, variable_context=variable_context,
                                          level=level, use_bullets=use_bullets, use_latex=use_latex,
-                                         model=model, debug=self.debug,
+                                         audience=audience, model=model, debug=self.debug,
                                          dump_ai_requests=self.dump_ai_requests)
                 if self.ai_request_pending:
                     explanation = explanation.strip()
                     # Store in a separate field so we don't override the user's prompt.
                     cell.metadata['ai_code_explanation'] = explanation
                     cell.metadata['ai_code_explanation_timestamp'] = datetime.datetime.now().isoformat()
+                    cell.metadata['ai_code_explanation_audience'] = audience
+                    cell.metadata['ai_code_explanation_level'] = level
                     # Pin the explanation to the exact code it describes, so it is
                     # dropped when the code later changes.
                     cell.metadata['code_hash_for_code_explanation'] = self._hash_text(code_to_explain)
